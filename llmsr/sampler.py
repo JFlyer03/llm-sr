@@ -30,7 +30,6 @@ import http.client
 import os
 
 
-
 class LLM(ABC):
     def __init__(self, samples_per_prompt: int) -> None:
         self._samples_per_prompt = samples_per_prompt
@@ -45,10 +44,9 @@ class LLM(ABC):
         return [self._draw_sample(prompt) for _ in range(self._samples_per_prompt)]
 
 
-
 class Sampler:
     """ Node that samples program skeleton continuations and sends them for analysis. """
-    _global_samples_nums: int = 1 
+    _global_samples_nums: int = 1   # 全局采样数量计数器，用于记录所有Sampler实例的采样数量总和
 
     def __init__(
             self,
@@ -66,7 +64,7 @@ class Sampler:
         self._max_sample_nums = max_sample_nums
         self.config = config
 
-    
+
     def sample(self, **kwargs):
         """ Continuously gets prompts, samples programs, sends them for analysis. """
         while True:
@@ -74,15 +72,15 @@ class Sampler:
             if self._max_sample_nums and self.__class__._global_samples_nums >= self._max_sample_nums:
                 break
             
-            prompt = self._database.get_prompt()
+            prompt = self._database.get_prompt()    # 从经验缓冲区中获取包含方程框架程序及其改进轨迹的上下文示例
             
             reset_time = time.time()
-            samples = self._llm.draw_samples(prompt.code,self.config)
+            samples = self._llm.draw_samples(prompt.code,self.config)       # 发送给LLM模型进行采样，返回多个样本的body
             sample_time = (time.time() - reset_time) / self._samples_per_prompt
 
             # This loop can be executed in parallel on remote evaluator machines.
             for sample in samples:
-                self._global_sample_nums_plus_one()
+                self._global_sample_nums_plus_one()                         # 全局采样数量加一
                 cur_global_sample_nums = self._get_global_sample_nums()
                 chosen_evaluator: evaluator.Evaluator = np.random.choice(self._evaluators)
                 chosen_evaluator.analyse(
@@ -102,11 +100,6 @@ class Sampler:
 
     def _global_sample_nums_plus_one(self):
         self.__class__._global_samples_nums += 1
-
-
-
-
-
 
 def _extract_body(sample: str, config: config_lib.Config) -> str:
     """
@@ -152,14 +145,13 @@ def _extract_body(sample: str, config: config_lib.Config) -> str:
             code = ''
             indent = '    '
             for line in lines[func_body_lineno + 1:]:
-                if line[:4] != indent:
+                if line[:4] != indent:  # 检查是否为函数体的第一行，若不是则添加缩进
                     line = indent + line
                 code += line + '\n'
         
         return code
     
     return sample
-
 
 
 class LocalLLM(LLM):
@@ -253,13 +245,13 @@ class LocalLLM(LLM):
     
     
     def _do_request(self, content: str) -> str:
-        content = content.strip('\n').strip()
+        content = content.strip('\n').strip()       # 移除首尾的换行符和空白字符
         # repeat the prompt for batch inference
         repeat_prompt: int = self._samples_per_prompt if self._batch_inference else 1
         
         data = {
             'prompt': content,
-            'repeat_prompt': repeat_prompt,
+            'repeat_prompt': repeat_prompt,     # 重复提示的次数，用于批量推理
             'params': {
                 'do_sample': True,
                 'temperature': None,

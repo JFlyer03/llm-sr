@@ -23,13 +23,12 @@ args = parser.parse_args()
 
 
 
-
 if __name__ == '__main__':
     # Load config and parameters
     class_config = config.ClassConfig(llm_class=sampler.LocalLLM, sandbox_class=evaluator.LocalSandbox)
     config = config.Config(use_api = args.use_api, 
                            api_model = args.api_model,)
-    global_max_sample_num = 10000 
+    global_max_sample_num = 10000       # 全局最大样本数量，可根据需要调整
 
     # Load prompt specification
     with open(
@@ -42,8 +41,8 @@ if __name__ == '__main__':
     problem_name = args.problem_name
     df = pd.read_csv('./data/'+problem_name+'/train.csv')
     data = np.array(df)
-    X = data[:, :-1]
-    y = data[:, -1].reshape(-1)
+    X = data[:, :-1]                        # 提取输入特征
+    y = data[:, -1].reshape(-1)             # 提取目标变量并调整形状
     if 'torch' in args.spec_path:
         X = torch.Tensor(X)
         y = torch.Tensor(y)
@@ -52,11 +51,11 @@ if __name__ == '__main__':
     
     
     pipeline.main(
-        specification=specification,
-        inputs=dataset,
-        config=config,
-        max_sample_nums=global_max_sample_num,
-        class_config=class_config,
+        specification=specification,            # 问题的样板代码
+        inputs=dataset,                         # 输入数据集
+        config=config,                          # 配置参数
+        max_sample_nums=global_max_sample_num,  # 来自大模型的最大样本数量
+        class_config=class_config,              # 类配置参数
         # log_dir = 'logs/m1jobs-mixtral-v10',
-        log_dir=args.log_path,
+        log_dir=args.log_path,                  # 日志目录
     )

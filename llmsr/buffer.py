@@ -37,15 +37,15 @@ ScoresPerTest = Mapping[Any, float]
 
 def _softmax(logits: np.ndarray, temperature: float) -> np.ndarray:
     """Returns the tempered softmax of 1D finite `logits`."""
-    if not np.all(np.isfinite(logits)):
+    if not np.all(np.isfinite(logits)):                 # 检查每个元素是否为有限数(非NaN、非无穷大)
         non_finites = set(logits[~np.isfinite(logits)])
         raise ValueError(f'`logits` contains non-finite value(s): {non_finites}')
-    if not np.issubdtype(logits.dtype, np.floating):
+    if not np.issubdtype(logits.dtype, np.floating):    # 检查数据类型是否为浮点数
         logits = np.array(logits, dtype=np.float32)
 
     result = scipy.special.softmax(logits / temperature, axis=-1)
-    index = np.argmax(result)
-    result[index] = 1 - np.sum(result[0:index]) - np.sum(result[index + 1:])
+    index = np.argmax(result)       # 选择具有最高概率的索引
+    result[index] = 1 - np.sum(result[0:index]) - np.sum(result[index + 1:])  # 避免浮点精度误差导致概率和不等于1
     return result
 
 
@@ -70,13 +70,13 @@ class Prompt:
                 included in the prompt. Used to direct the newly generated sample
                 into the same island.
     """
-    code: str
-    version_generated: int
-    island_id: int
+    code: str                        # 提示文本，包含待完成函数的头信息
+    version_generated: int           # 待完成函数的 版本号+1
+    island_id: int                   # 生产该提示的岛屿ID
 
 
 class ExperienceBuffer:
-    """A collection of programs, organized as islands."""
+    """A collection of programs, organized as islands."""   # 程序集合，组织为岛屿
 
     def __init__(
             self,
@@ -95,20 +95,20 @@ class ExperienceBuffer:
                 Island(template, function_to_evolve, config.functions_per_prompt,
                        config.cluster_sampling_temperature_init,
                        config.cluster_sampling_temperature_period))
-        self._best_score_per_island: list[float] = (
+        self._best_score_per_island: list[float] = (        # 初始化每个岛屿的最佳分数为负无穷
                 [-float('inf')] * config.num_islands)
-        self._best_program_per_island: list[code_manipulation.Function | None] = (
+        self._best_program_per_island: list[code_manipulation.Function | None] = (  # 初始化每个岛屿的最佳程序为None
                 [None] * config.num_islands)
-        self._best_scores_per_test_per_island: list[ScoresPerTest | None] = (
+        self._best_scores_per_test_per_island: list[ScoresPerTest | None] = (   # 初始化每个岛屿的最佳测试分数为None
                 [None] * config.num_islands)
 
-        self._last_reset_time: float = time.time()
+        self._last_reset_time: float = time.time()      # 初始化最后重置时间为当前时间
 
 
     def get_prompt(self) -> Prompt:
         """Returns a prompt containing samples from one chosen island."""
         island_id = np.random.randint(len(self._islands))
-        code, version_generated = self._islands[island_id].get_prompt()
+        code, version_generated = self._islands[island_id].get_prompt() # 从指定岛屿中获取的提示和生成的版本数量(包括已注册的程序和待生成的程序)
         return Prompt(code, version_generated, island_id)
 
 
@@ -120,9 +120,9 @@ class ExperienceBuffer:
             **kwargs 
     ) -> None:
         """Registers `program` in the specified island."""
-        self._islands[island_id].register_program(program, scores_per_test)
+        self._islands[island_id].register_program(program, scores_per_test) # 在指定岛屿中注册程序
         score = _reduce_score(scores_per_test)
-        if score > self._best_score_per_island[island_id]:
+        if score > self._best_score_per_island[island_id]:          # 如果新程序的分数优于当前岛屿的最佳分数，则更新最佳程序和分数
             self._best_program_per_island[island_id] = program
             self._best_scores_per_test_per_island[island_id] = scores_per_test
             self._best_score_per_island[island_id] = score
@@ -184,7 +184,7 @@ class ExperienceBuffer:
 
 
 class Island:
-    """A sub-population of the program skeleton experience buffer."""
+    """A sub-population of the program skeleton experience buffer."""   # 程序骨架经验缓冲区的子群体
 
     def __init__(
             self,
@@ -201,7 +201,7 @@ class Island:
         self._cluster_sampling_temperature_period = (
             cluster_sampling_temperature_period)
 
-        self._clusters: dict[Signature, Cluster] = {}
+        self._clusters: dict[Signature, Cluster] = {}       # 聚类
         self._num_programs: int = 0
 
 
@@ -212,10 +212,10 @@ class Island:
     ) -> None:
         """Stores a program on this island, in its appropriate cluster."""
         signature = _get_signature(scores_per_test)
-        if signature not in self._clusters:
+        if signature not in self._clusters:     # 新建聚类
             score = _reduce_score(scores_per_test)
             self._clusters[signature] = Cluster(score, program)
-        else:
+        else:       # 添加到现有聚类
             self._clusters[signature].register_program(program)
         self._num_programs += 1
 
@@ -223,7 +223,7 @@ class Island:
     def get_prompt(self) -> tuple[str, int]:
         """Constructs a prompt containing equation program skeletons from this island."""
         signatures = list(self._clusters.keys())
-        cluster_scores = np.array(
+        cluster_scores = np.array(                  # 聚类的平均得分列表
             [self._clusters[signature].score for signature in signatures])
         
         period = self._cluster_sampling_temperature_period
@@ -231,9 +231,9 @@ class Island:
                 1 - (self._num_programs % period) / period)
         probabilities = _softmax(cluster_scores, temperature)
 
-        functions_per_prompt = min(len(self._clusters), self._functions_per_prompt)
+        functions_per_prompt = min(len(self._clusters), self._functions_per_prompt) # 每个提示中的函数数不能超过聚类数
 
-        idx = np.random.choice(
+        idx = np.random.choice(     # 根据聚类得分选择聚类索引
             len(signatures), size=functions_per_prompt, p=probabilities)
         chosen_signatures = [signatures[i] for i in idx]
         implementations = []
@@ -243,7 +243,7 @@ class Island:
             implementations.append(cluster.sample_program())
             scores.append(cluster.score)
 
-        indices = np.argsort(scores)
+        indices = np.argsort(scores)            # 根据得分对实现进行排序，得分高的在后面
         sorted_implementations = [implementations[i] for i in indices]
         version_generated = len(sorted_implementations) + 1
         return self._generate_prompt(sorted_implementations), version_generated
@@ -273,10 +273,10 @@ class Island:
         # Create header of new function to be completed
         next_version = len(implementations)
         new_function_name = f'{self._function_to_evolve}_v{next_version}'
-        header = dataclasses.replace(
+        header = dataclasses.replace(       # 创建数据类对象的新副本，并应用指定的修改。
             implementations[-1],
-            name=new_function_name,
-            body='',
+            name=new_function_name,         # 新的函数名
+            body='',                        # 新函数的主体为空
             docstring=('Improved version of '
                        f'`{self._function_to_evolve}_v{next_version - 1}`.'),
         )
@@ -289,14 +289,14 @@ class Island:
 
 
 class Cluster:
-    """ A cluster of programs on the same island and with the same Signature. """
+    """ A cluster of programs on the same island and with the same Signature. """   # 同一岛屿上具有相同签名的程序集群
 
     def __init__(self, score: float, implementation: code_manipulation.Function):
         self._score = score
         self._programs: list[code_manipulation.Function] = [implementation]
         self._lengths: list[int] = [len(str(implementation))]
 
-    @property
+    @property       # 装饰器将方法转换为属性，可以通过属性访问而不是方法调用来获取值
     def score(self) -> float:
         return self._score
 
@@ -307,7 +307,7 @@ class Cluster:
 
     def sample_program(self) -> code_manipulation.Function:
         """Samples a program, giving higher probability to shorther programs."""
-        normalized_lengths = (np.array(self._lengths) - min(self._lengths)) / (
+        normalized_lengths = (np.array(self._lengths) - min(self._lengths)) / (     # 标准化每个程序的长度
                 max(self._lengths) + 1e-6)
         probabilities = _softmax(-normalized_lengths, temperature=1.0)
         return np.random.choice(self._programs, p=probabilities)

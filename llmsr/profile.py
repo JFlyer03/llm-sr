@@ -95,8 +95,8 @@ class Profiler:
         if self._max_log_nums is not None and self._num_samples >= self._max_log_nums:
             return
 
-        sample_orders: int = programs.global_sample_nums
-        if sample_orders not in self._all_sampled_functions:
+        sample_orders: int = programs.global_sample_nums        # 获得函数的全局样本编号
+        if sample_orders not in self._all_sampled_functions:    # 如果样本编号不在已采样函数中
             self._num_samples += 1
             self._all_sampled_functions[sample_orders] = programs
             self._record_and_verbose(sample_orders)

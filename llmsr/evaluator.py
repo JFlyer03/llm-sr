@@ -31,7 +31,7 @@ from llmsr import evaluator_accelerate
 
 
 class _FunctionLineVisitor(ast.NodeVisitor):
-    """ Visitor that finds the last line number of a function with a given name."""
+    """ Visitor that finds the last line number of a function with a given name. 查找给定名称函数的最后行号的访问器"""
 
     def __init__(self, target_function_name: str) -> None:
         self._target_function_name: str = target_function_name
@@ -51,7 +51,7 @@ class _FunctionLineVisitor(ast.NodeVisitor):
 
 
 def _trim_function_body(generated_code: str) -> str:
-    """ Extract the body of the generated function, trimming anything after it.
+    """ Extract the body of the generated function, trimming anything after it.   提取生成函数的主体，修剪其后的任何内容。注意需要缩进
     Please note that the indentation is REQUIRED !!!
     """
     if not generated_code:
@@ -62,20 +62,19 @@ def _trim_function_body(generated_code: str) -> str:
     tree = None
     while tree is None:
         try:
-            tree = ast.parse(code)
-        
+            tree = ast.parse(code)      # 解析代码为 AST
         except SyntaxError as e:
             if e.lineno is None: # Nothing could be saved when syntaxError
                 return ''
-            code = '\n'.join(code.splitlines()[:e.lineno - 1])
+            code = '\n'.join(code.splitlines()[:e.lineno - 1])  # 截断到出错行的前一行
 
     if not code:
         return ''
-
+    # 使用AST visitor找到函数的精确结束位置
     visitor = _FunctionLineVisitor('fake_function_header')
-    visitor.visit(tree)
-    body_lines = code.splitlines()[1:visitor.function_end_line]
-    return '\n'.join(body_lines) + '\n\n'
+    visitor.visit(tree)     # 遍历整个AST语法树，每当遇到 FunctionDef 节点就调用 visit_FunctionDef()记录其结束行号
+    body_lines = code.splitlines()[1:visitor.function_end_line]  # 提取函数主体行
+    return '\n'.join(body_lines) + '\n\n'  # 添加换行符
 
 
 def _sample_to_program(
@@ -88,14 +87,14 @@ def _sample_to_program(
     Return the compiled generated function and the full runnable program.
     This function removes the content after the generated function body.
     """
-    body = _trim_function_body(generated_code)
+    body = _trim_function_body(generated_code)      # 使用AST解析函数主体，修剪主体内容确保语法正确
     if version_generated is not None:
         body = code_manipulation.rename_function_calls(
             code=body,
             source_name=f'{function_to_evolve}_v{version_generated}',
             target_name=function_to_evolve
         )
-
+    # 更新模板中的函数体
     program = copy.deepcopy(template)
     evolved_function = program.get_function(function_to_evolve)
     evolved_function.body = body
@@ -104,7 +103,7 @@ def _sample_to_program(
 
 
 class Sandbox(ABC):
-    """ Sandbox for executing generated code. """
+    """ Sandbox for executing generated code.用于执行生成代码的沙箱抽象基类"""
 
     @abstractmethod
     def run(
@@ -123,7 +122,7 @@ class Sandbox(ABC):
 
 
 class LocalSandbox(Sandbox):
-    """
+    """ 用于执行和评估 LLM 生成程序的安全环境。防止有害操作，限制资源使用，并强制超时。返回执行程序的 “得分”。
     Secure environment for executing and evaluating LLM generated programs.
     Prevents harmful operations, limits resource usage, and enforces timeouts.
     Returns a 'score' for the executed program.
@@ -134,8 +133,8 @@ class LocalSandbox(Sandbox):
         Initialize Sandbox.
         
         Args:
-        verbose (bool): Enable detailed output.
-        numba_accelerate (bool): Use Numba for acceleration of evaluation (limited compatibility). 
+        verbose (bool): Enable detailed output. 启用详细输出
+        numba_accelerate (bool): Use Numba for acceleration of evaluation (limited compatibility). 是否使用 Numba 加速评估
         """
         self._verbose = verbose
         self._numba_accelerate = numba_accelerate
@@ -150,14 +149,14 @@ class LocalSandbox(Sandbox):
         """
 
         dataset = inputs[test_input]
-        result_queue = multiprocessing.Queue()
+        result_queue = multiprocessing.Queue()      # 用于跨进程通信的队列
         
-        process = multiprocessing.Process(
+        process = multiprocessing.Process(      # 创建一个新的进程来执行参数优化代码,返回分数
             target=self._compile_and_run_function,
             args=(program, function_to_run, function_to_evolve, dataset, self._numba_accelerate, result_queue)
         )
         process.start()
-        process.join(timeout=timeout_seconds)
+        process.join(timeout=timeout_seconds)   # 等待子进程结束，超时则继续执行主进程
 
         # if the process is not finished in time, terminate
         if process.is_alive():
@@ -167,7 +166,7 @@ class LocalSandbox(Sandbox):
         else:
             results = self._get_results(result_queue)
         
-        if self._verbose:
+        if self._verbose:       # 打印评估细节
             self._print_evaluation_details(program, results, **kwargs)
 
         return results
@@ -203,11 +202,14 @@ class LocalSandbox(Sandbox):
             all_globals_namespace = {}
             exec(program, all_globals_namespace)
             function_to_run = all_globals_namespace[function_to_run]
-            results = function_to_run(dataset)
-            
+            results, optimized_params = function_to_run(dataset)          # 运行参数优化函数 evaluate
+
             if not isinstance(results, (int, float)):
                 result_queue.put((None, False))
                 return
+            # 输出优化后的参数
+            print(f"Optimized parameters: {optimized_params}")
+
             result_queue.put((results, True))
             
         # if raise any exception, execution is failed
@@ -254,20 +256,20 @@ class Evaluator:
             version_generated: int | None,
             **kwargs 
     ) -> None:
-        """ Compile the hypothesis sample into a program and executes it on test inputs. """
-        new_function, program = _sample_to_program(
+        """ Compile the hypothesis sample into a program and executes it on test inputs. 编译假设样本并在测试输入上执行它"""
+        new_function, program = _sample_to_program(     # 检查此程序框架函数体是否可正确运行，并把新函数体换到模板中
             sample, version_generated, self._template, self._function_to_evolve)
         scores_per_test = {}
 
         time_reset = time.time()
         
         for current_input in self._inputs:
-            test_output, runs_ok = self._sandbox.run(
+            test_output, runs_ok = self._sandbox.run(   # 运行参数优化函数 evaluate 并返回最终分数
                 program, self._function_to_run, self._function_to_evolve, self._inputs, current_input,
                 self._timeout_seconds
             )
 
-            if runs_ok and not _calls_ancestor(program, self._function_to_evolve) and test_output is not None:
+            if runs_ok and not _calls_ancestor(program, self._function_to_evolve) and test_output is not None:  # 确保程序成功运行且没有调用祖先版本
                 if not isinstance(test_output, (int, float)):
                     print(f'Error: test_output is {test_output}')
                     raise ValueError('@function.run did not return an int/float score.')
@@ -283,7 +285,6 @@ class Evaluator:
                 **kwargs,
                 evaluate_time=evaluate_time
             )
-        
         else:
             profiler: profile.Profiler = kwargs.get('profiler', None)
             if profiler:

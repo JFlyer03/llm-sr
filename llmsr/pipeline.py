@@ -35,10 +35,10 @@ def _extract_function_names(specification: str) -> Tuple[str, str]:
     The function labeled with '@evaluate.run' is going to evaluate the generated code (like data-diven fitness evaluation).
     The function labeled with '@equation.evolve' is the function to be searched (like 'equation' structure).
     """
-    run_functions = list(code_manipulation.yield_decorated(specification, 'evaluate', 'run'))
+    run_functions = list(code_manipulation.yield_decorated(specification, 'evaluate', 'run'))   # 提取被@evaluate.run装饰的函数名称，就是要进行参数优化和评分的函数
     if len(run_functions) != 1:
         raise ValueError('Expected 1 function decorated with `@evaluate.run`.')
-    evolve_functions = list(code_manipulation.yield_decorated(specification, 'equation', 'evolve'))
+    evolve_functions = list(code_manipulation.yield_decorated(specification, 'equation', 'evolve')) # 提取被@equation.evolve装饰的函数名称，就是要进行进化搜索的函数
     
     if len(evolve_functions) != 1:
         raise ValueError('Expected 1 function decorated with `@equation.evolve`.')
@@ -62,11 +62,11 @@ def main(
         config       : config file.
         max_sample_nums: the maximum samples nums from LLM. 'None' refers to no stop.
     """
-    function_to_evolve, function_to_run = _extract_function_names(specification)
-    template = code_manipulation.text_to_program(specification)
-    database = buffer.ExperienceBuffer(config.experience_buffer, template, function_to_evolve)
+    function_to_evolve, function_to_run = _extract_function_names(specification)        # 提取要评分和进化的函数名称
+    template = code_manipulation.text_to_program(specification)     # 将文本规范转换为程序表示形式
+    database = buffer.ExperienceBuffer(config.experience_buffer, template, function_to_evolve)  # 创建经验缓冲区（岛屿，聚类）
 
-    # get log_dir and create profiler
+    # get log_dir and create profiler   获取日志目录并创建性能分析器
     log_dir = kwargs.get('log_dir', None)
     if log_dir is None:
         profiler = None
@@ -74,7 +74,7 @@ def main(
         profiler = profile.Profiler(log_dir)
 
     evaluators = []
-    for _ in range(config.num_evaluators):
+    for _ in range(config.num_evaluators):  # 创建评估器实例
         evaluators.append(evaluator.Evaluator(
             database,
             template,
@@ -85,15 +85,15 @@ def main(
             sandbox_class=class_config.sandbox_class
         ))
 
-    initial = template.get_function(function_to_evolve).body
-    evaluators[0].analyse(initial, island_id=None, version_generated=None, profiler=profiler)
+    initial = template.get_function(function_to_evolve).body        # 获取要进化的函数的初始代码体
+    evaluators[0].analyse(initial, island_id=None, version_generated=None, profiler=profiler)   # 分析初始代码体的性能
 
-    # Set global max sample nums.
+    # Set global max sample nums.  设置全局最大样本数量
     samplers = [sampler.Sampler(database, evaluators, 
                                 config.samples_per_prompt, 
                                 max_sample_nums=max_sample_nums, 
                                 llm_class=class_config.llm_class,
-                                config = config) 
+                                config = config)
                                 for _ in range(config.num_samplers)]
 
     # This loop can be executed in parallel on remote sampler machines. As each
